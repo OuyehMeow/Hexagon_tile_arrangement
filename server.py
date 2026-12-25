@@ -19,6 +19,8 @@ import argparse
 import json
 import os
 import re
+import socket
+import webbrowser
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -30,8 +32,26 @@ ALLOWED_FILES = {"hex_paths.svg", "layout.svg", "config.json", "tiles.csv", "hex
 MAX_BYTES = 50 * 1024 * 1024
 
 
+def load_dotenv(path: Path):
+    """Load KEY=VALUE pairs from a local .env file without overriding existing env vars."""
+    if not path.is_file():
+        return
+    try:
+        for raw in path.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            key = key.strip()
+            val = val.strip().strip('"').strip("'")
+            if key and key not in os.environ:
+                os.environ[key] = val
+    except OSError:
+        pass
+
+
 def resolve_data_root(cli_dir=None):
-    """Resolve DATA_ROOT following CLI -> env -> user config -> local fallback."""
+    """Resolve DATA_ROOT following CLI -> env/.env -> user config -> local fallback."""
     if cli_dir:
         return Path(cli_dir).expanduser().resolve()
     env_dir = os.environ.get("HEX_DATA_DIR", "").strip()
@@ -134,7 +154,17 @@ class ComposerHandler(SimpleHTTPRequestHandler):
             super().log_message(fmt, *args)
 
 
+class ExclusiveHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = False
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def main():
+    load_dotenv(ROOT / ".env")
     ap = argparse.ArgumentParser(description="Serve Hex Path Composer for local or home NAS use.")
     ap.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"),
                     help="Bind address (default: 127.0.0.1; use 0.0.0.0 for LAN / NAS)")
@@ -142,16 +172,34 @@ def main():
                     help="Port to listen on (default: 8765)")
     ap.add_argument("--data-dir", default=None,
                     help="External DATA_ROOT folder (exports go into <DATA_ROOT>/exports/)")
+    ap.add_argument("--open", action="store_true",
+                    help="Open the composer in the default web browser after starting")
     args = ap.parse_args()
 
     data_root = resolve_data_root(args.data_dir)
     ComposerHandler.storage = LocalStorageProvider(data_root)
     handler = partial(ComposerHandler, directory=str(ROOT))
-    server = ThreadingHTTPServer((args.host, args.port), handler)
 
-    print(f"Hex Path Composer serving at http://{args.host}:{args.port}/", flush=True)
-    print(f"3D Tile Viewer at          http://{args.host}:{args.port}/tiles", flush=True)
+    server = None
+    bound_port = args.port
+    for port in range(args.port, args.port + 20):
+        try:
+            server = ExclusiveHTTPServer((args.host, port), handler)
+            bound_port = port
+            break
+        except OSError:
+            print(f"Port {port} is busy, trying {port + 1}...", flush=True)
+    if server is None:
+        raise SystemExit(f"No free port found between {args.port} and {args.port + 19}")
+
+    display_host = "127.0.0.1" if args.host == "0.0.0.0" else args.host
+    url = f"http://{display_host}:{bound_port}/"
+    print(f"Hex Path Composer serving at {url}", flush=True)
+    print(f"3D Tile Viewer at          {url}tiles", flush=True)
     print(f"Saving exports into        {ComposerHandler.storage.exports_dir}", flush=True)
+    print("Press Ctrl+C to stop.", flush=True)
+    if args.open:
+        webbrowser.open(url)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
