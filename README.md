@@ -8,7 +8,8 @@ on a board and exports cut-ready, 1:1 mm drawings for a pen plotter.
 | `hex-path-composer.html` | The composer: layout → linetype → line parameters → output. |
 | `hex-path-tiles.html` | 3D viewer of every tile combination (1 path, 3 paths, 3–6 edges). |
 | `make_hex_tiles.py` | Writes those tile sets as DXF (true arcs), OBJ and CSV. |
-| `server.py` | Optional zero-dependency web server for local PC or home NAS hosting. |
+| `server.py` | Optional zero-dependency web server for local PC or home NAS hosting (reads `.env`). |
+| `start.bat` / `start.sh` | One-click local launchers (starts `server.py --open` and opens your browser). |
 | `Dockerfile` / `docker-compose.yml` | One-command container setup for a home NAS (Synology, TrueNAS, Unraid, Raspberry Pi). |
 
 ---
@@ -28,13 +29,15 @@ This project follows **Method in the Cloud, Data at Local**: code lives in GitHu
 4. Click **Export SVG** (or **Save all**). The first time, pick your `exports/` folder (e.g. `G:\My Drive\...\HEXAGON_TILE_ARRANGEMENT\exports`). The browser remembers it.
 5. Each press creates a new dated subfolder (`_2`, `_3` … if taken) with `hex_paths.svg`, `layout.svg`, and `config.json` (plus `tiles.csv` and `hex_tiles.dxf` for **Save all**).
 
-### Option B — Local Python server (any browser on your PC or LAN)
-```bash
-python3 server.py --data-dir "/path/to/HEXAGON_TILE_ARRANGEMENT"
-```
-- Open `http://127.0.0.1:8765/` for the composer, or `http://127.0.0.1:8765/tiles` for the 3D tile viewer.
-- Add `--host 0.0.0.0` to open it from another device (e.g. iPad or laptop) on your Wi-Fi.
-- Exports save directly into `<data-dir>/exports/` with no browser folder picker needed.
+### Option B — One-click local server (any browser on your PC or LAN)
+1. Copy `.env.example` to `.env` (git-ignored) and set `HEX_DATA_DIR` to your data folder (e.g. `G:/My Drive/07 REFERENCE & MEDIA/HEXAGON_TILE_ARRANGEMENT`).
+2. Double-click **`start.bat`** (Windows) or **`start.sh`** (macOS/Linux), or run:
+   ```bash
+   python3 server.py --open
+   ```
+- Opens `http://127.0.0.1:8765/` for the composer (`/tiles` for the 3D tile viewer); automatically picks the next free port if `8765` is busy.
+- Add `--host 0.0.0.0` (or set `HOST=0.0.0.0` in `.env`) to open it from another device (e.g. iPad or laptop) on your Wi-Fi.
+- Exports save directly into `<HEX_DATA_DIR>/exports/` with no browser folder picker needed.
 
 ### Option C — Home NAS (Docker Compose, ready for future move)
 1. Clone this repository onto your NAS:
